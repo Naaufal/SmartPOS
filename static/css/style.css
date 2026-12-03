@@ -343,3 +343,16 @@ h1, h2, h3, h4, h5, .brand-title {
         border: 1px solid #999;
     }
 }
+
+
+/* AI Markdown Formatting */
+.ai-markdown p:last-child,
+.ai-markdown ul:last-child,
+.ai-markdown ol:last-child {
+    margin-bottom: 0 !important;
+}
+
+.ai-markdown .table {
+    border: 1.5px solid var(--sp-ink);
+    background-color: var(--sp-surface);
+}

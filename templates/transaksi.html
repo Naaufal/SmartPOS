@@ -1,16 +1,64 @@
 {% extends 'base.html' %}
 {% block content %}
-<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 no-print">
     <div>
         <h2 class="fw-bold mb-1">Riwayat Transaksi</h2>
-        <p class="text-muted mb-0">Pantau seluruh transaksi dan ekspor laporan ke Excel.</p>
+        <p class="text-muted mb-0">Pantau seluruh transaksi, ringkasan harian AI, dan ekspor laporan ke Excel.</p>
     </div>
-    <a class="btn btn-success" href="{{ url_for('export_excel', kode=code, mulai=start, sampai=end) }}">
-        <i class="bi bi-file-earmark-excel me-1"></i> Export Excel
-    </a>
+    <div class="d-flex gap-2">
+        <button type="button" class="btn btn-outline-primary" onclick="window.print()">
+            <i class="bi bi-printer me-1"></i> Cetak Laporan
+        </button>
+        <a class="btn btn-success" href="{{ url_for('export_excel', kode=code, mulai=start, sampai=end) }}">
+            <i class="bi bi-file-earmark-excel me-1"></i> Export Excel
+        </a>
+    </div>
 </div>
 
-<div class="card mb-3">
+<div class="card mb-4">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span><i class="bi bi-journal-text me-2"></i>Ringkasan Harian AI ({{ summary_date }})</span>
+        {% if summary_data %}
+        <span class="badge rounded-pill border border-dark text-dark" style="background-color: var(--sp-butter);">
+            {{ 'Dari Cache' if summary_data.cached else 'Baru Dibuat' }} &middot; {{ summary_data.created_at }}
+        </span>
+        {% endif %}
+    </div>
+    <div class="card-body">
+        <form method="post" action="{{ url_for('transaksi_ringkasan') }}" class="row g-2 align-items-end mb-3 no-print">
+            <div class="col-md-4">
+                <label for="tanggal-ringkasan" class="form-label small fw-semibold">Tanggal Ringkasan</label>
+                <input id="tanggal-ringkasan" type="date" name="tanggal" value="{{ summary_date }}" class="form-control">
+            </div>
+            <div class="col-md-4">
+                <button type="submit" name="refresh" value="0" class="btn btn-primary w-100">
+                    <i class="bi bi-stars me-1"></i> {{ 'Tampilkan Ringkasan' if summary_data else 'Buat Ringkasan Harian' }}
+                </button>
+            </div>
+            {% if summary_data %}
+            <div class="col-md-4">
+                <button type="submit" name="refresh" value="1" class="btn btn-outline-primary w-100">
+                    <i class="bi bi-arrow-clockwise me-1"></i> Buat Ulang Ringkasan
+                </button>
+            </div>
+            {% endif %}
+        </form>
+
+        {% if summary_data %}
+            <div class="p-3 rounded border border-dark ai-markdown" style="background-color: var(--sp-paper);">{{ summary_data.summary }}</div>
+        {% elif not agent_configured %}
+            <div class="text-muted small">
+                <i class="bi bi-info-circle me-1"></i> Ringkasan AI belum dikonfigurasi (tambahkan <code>LLM_API_KEY</code> di <code>.env</code>).
+            </div>
+        {% else %}
+            <div class="text-muted small">
+                <i class="bi bi-info-circle me-1"></i> Belum ada ringkasan tersimpan untuk tanggal {{ summary_date }}. Klik <strong>Buat Ringkasan Harian</strong> untuk membuat dan menyimpannya ke cache.
+            </div>
+        {% endif %}
+    </div>
+</div>
+
+<div class="card mb-3 no-print">
     <div class="card-body">
         <form class="row g-2 align-items-end">
             <div class="col-md-4">
@@ -45,7 +93,7 @@
                     <th class="text-end">Total Akhir</th>
                     <th class="text-end">Bayar</th>
                     <th class="text-end">Kembalian</th>
-                    <th class="text-end">Aksi</th>
+                    <th class="text-end no-print">Aksi</th>
                 </tr>
             </thead>
             <tbody>
@@ -57,7 +105,7 @@
                     <td class="text-end font-mono-num fw-bold">{{ t.total_harga|rupiah }}</td>
                     <td class="text-end font-mono-num">{{ t.jumlah_bayar|rupiah }}</td>
                     <td class="text-end font-mono-num">{{ t.kembalian|rupiah }}</td>
-                    <td class="text-end">
+                    <td class="text-end no-print">
                         <a class="btn btn-sm btn-outline-primary" href="{{ url_for('transaksi_detail', transaction_id=t.id) }}">Detail</a>
                     </td>
                 </tr>

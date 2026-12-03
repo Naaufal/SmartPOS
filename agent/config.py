@@ -1,0 +1,78 @@
+"""Pembaca konfigurasi LLM dari file .env atau environment variable."""
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from database import BASE_DIR
+
+DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+DEFAULT_MODEL = "gemini-4-hydrogen"
+DEFAULT_FALLBACK_BASE_URL = "https://api.groq.com/openai/v1/chat/completions"
+DEFAULT_FALLBACK_MODEL = "openai/gpt-oss-120b"
+DEFAULT_TIMEOUT = 30
+
+
+@dataclass(frozen=True)
+class AgentConfig:
+    api_key: str
+    base_url: str
+    model: str
+    timeout: int
+    fallback_api_key: str = ""
+    fallback_base_url: str = DEFAULT_FALLBACK_BASE_URL
+    fallback_model: str = DEFAULT_FALLBACK_MODEL
+
+    @property
+    def has_primary(self) -> bool:
+        key = self.api_key.strip()
+        return bool(key) and key != "isi_api_key_gemini_kamu"
+
+    @property
+    def has_fallback(self) -> bool:
+        key = self.fallback_api_key.strip()
+        return bool(key) and key != "isi_api_key_groq_fallback"
+
+    @property
+    def is_configured(self) -> bool:
+        return self.has_primary or self.has_fallback
+
+
+def _parse_env_file(env_path: Path) -> dict[str, str]:
+    """Membaca pasangan KEY=VALUE dari file .env secara sederhana tanpa library tambahan."""
+    values: dict[str, str] = {}
+    if not env_path.exists():
+        return values
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        key = key.strip()
+        val = val.strip().strip('"').strip("'")
+        if key:
+            values[key] = val
+    return values
+
+
+def load_agent_config(env_path: Path | None = None) -> AgentConfig:
+    """Memuat konfigurasi agent dari environment variable dan file .env."""
+    target_env = env_path if env_path is not None else (BASE_DIR / ".env")
+    file_values = _parse_env_file(target_env)
+
+    def get_val(name: str, default: str = "") -> str:
+        return os.environ.get(name) or file_values.get(name, default)
+
+    raw_timeout = get_val("LLM_TIMEOUT", str(DEFAULT_TIMEOUT))
+    try:
+        timeout = max(5, int(raw_timeout))
+    except ValueError:
+        timeout = DEFAULT_TIMEOUT
+
+    return AgentConfig(
+        api_key=get_val("LLM_API_KEY", ""),
+        base_url=get_val("LLM_BASE_URL", DEFAULT_BASE_URL),
+        model=get_val("LLM_MODEL", DEFAULT_MODEL),
+        timeout=timeout,
+        fallback_api_key=get_val("LLM_FALLBACK_API_KEY", ""),
+        fallback_base_url=get_val("LLM_FALLBACK_BASE_URL", DEFAULT_FALLBACK_BASE_URL),
+        fallback_model=get_val("LLM_FALLBACK_MODEL", DEFAULT_FALLBACK_MODEL),
+    )

@@ -7,6 +7,8 @@ from flask import Flask, flash, redirect, render_template, request, send_from_di
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill, Border, Side
 from openpyxl.utils import get_column_letter
+from agent.config import load_agent_config
+from agent.service import ask_assistant, generate_daily_summary, get_cached_daily_summary
 from database import get_db_connection, DATABASE_PATH, BASE_DIR
 
 app = Flask(__name__)
@@ -307,7 +309,55 @@ def transaksi():
     db = get_db_connection()
     rows = db.execute(sql, params).fetchall()
     db.close()
-    return render_template("transaksi.html", transactions=rows, code=code, start=start, end=end)
+
+    summary_date = request.args.get("tanggal_ringkasan") or datetime.now().strftime("%Y-%m-%d")
+    try:
+        datetime.strptime(summary_date, "%Y-%m-%d")
+    except ValueError:
+        summary_date = datetime.now().strftime("%Y-%m-%d")
+    summary_data = get_cached_daily_summary(summary_date)
+    agent_configured = load_agent_config().is_configured
+
+    return render_template(
+        "transaksi.html",
+        transactions=rows,
+        code=code,
+        start=start,
+        end=end,
+        summary_date=summary_date,
+        summary_data=summary_data,
+        agent_configured=agent_configured,
+    )
+
+
+@app.post("/transaksi/ringkasan")
+def transaksi_ringkasan():
+    tanggal = request.form.get("tanggal", "").strip() or datetime.now().strftime("%Y-%m-%d")
+    force = request.form.get("refresh") == "1"
+    res = generate_daily_summary(tanggal, force_refresh=force)
+    if not res["ok"]:
+        flash(res["summary"], "warning" if not res.get("configured") else "danger")
+    else:
+        status_msg = "Ringkasan harian diperbarui." if not res.get("cached") else "Menampilkan ringkasan dari cache."
+        flash(status_msg, "success")
+    return redirect(url_for("transaksi", tanggal_ringkasan=tanggal))
+
+
+@app.route("/asisten", methods=["GET", "POST"])
+def asisten():
+    cfg = load_agent_config()
+    question = ""
+    result = None
+    if request.method == "POST":
+        question = request.form.get("pertanyaan", "").strip()
+        result = ask_assistant(question, cfg=cfg)
+    return render_template(
+        "asisten.html",
+        configured=cfg.is_configured,
+        model_name=cfg.model,
+        question=question,
+        result=result,
+    )
 
 
 @app.route("/transaksi/<int:transaction_id>")

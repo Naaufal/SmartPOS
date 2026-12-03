@@ -1,9 +1,9 @@
-# SmartPOS (Warm Edition) — Flask & SQLite
+# SmartPOS — Flask & SQLite
 
 Aplikasi Point of Sale (POS) berbasis web untuk manajemen kasir, inventaris produk, riwayat transaksi, ekspor laporan Excel, dan pencadangan database menggunakan **Python**, **Flask**, dan **SQLite (`sqlite3`)** dengan tema visual **Warm Tone**.
 
 ## Identitas Pengembang & Anggota Kelompok
-- **Nama Aplikasi:** SmartPOS (Warm Edition)
+- **Nama Aplikasi:** SmartPOS
 - **Mata Kuliah:** Automation System — Pengembangan SmartPOS
 - **Anggota Kelompok:**
   1. **Muhammad Naufal Ali Akbar** — NIM `312310687`
@@ -27,6 +27,10 @@ Aplikasi Point of Sale (POS) berbasis web untuk manajemen kasir, inventaris prod
 2. **Diskon Transaksi (Validasi Server-Side):** Penambahan kolom `diskon` pada tabel `transaksi`, input diskon pada halaman Kasir, serta validasi ketat di backend (`diskon >= 0`, `diskon <= subtotal`, perhitungan ulang `total_harga` dan `kembalian` di server). Nilai diskon ditampilkan di struk, riwayat transaksi, dan file Excel.
 3. **Worksheet "Rekap per Produk" pada Export Excel:** Menambahkan sheet ke-3 bernama `Rekap per Produk` yang merangkum jumlah terjual dan total pendapatan per produk sesuai filter tanggal yang sedang aktif.
 4. **Identitas Visual SmartPOS (Warm Tone):** Sistem desain konsisten dengan palet warna *Espresso, Caramel, Cream,* dan *Sand*, tipografi `Plus Jakarta Sans` & `JetBrains Mono`, responsif pada layar laptop/mobile, konfirmasi penghapusan, serta *empty state* di seluruh daftar.
+5. **Asisten AI Admin & Ringkasan Harian Ter-Cache (`agent/`):**
+   - Halaman **Asisten AI** (`/asisten`) untuk tanya-jawab data penjualan dan stok menggunakan 5 *tool read-only* tervalidasi (`?mode=ro` pada `smartpos.db`, tanpa *text-to-SQL*).
+   - **Ringkasan Harian AI** pada halaman `/transaksi` yang dapat dicetak dan di-cache per tanggal di database terpisah `database/agent_log.db` (hemat kuota).
+   - Konfigurasi LLM (`LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_TIMEOUT`) dibaca dari `.env` (lihat `.env.example`). Aplikasi tetap berjalan normal tanpa API key.
 
 ---
 
@@ -101,7 +105,7 @@ Buka browser dan akses **`http://127.0.0.1:5000`**.
 
 ## Cara Menguji
 
-Seluruh 14 skenario pengujian otomatis tersedia di `tests/test_smartpos.py`. Jalankan perintah berikut:
+Seluruh skenario pengujian otomatis tersedia di `tests/test_smartpos.py` (14 skenario POS) dan `tests/test_agent.py` (11 skenario Asisten AI & read-only DB). Jalankan perintah berikut:
 ```bash
 python -m pytest -v
 ```

@@ -42,6 +42,9 @@
                 <a class="nav-pill {{ 'active' if request.endpoint == 'backup' else '' }}" href="{{ url_for('backup') }}">
                     <i class="bi bi-database"></i> Backup
                 </a>
+                <a class="nav-pill {{ 'active' if request.endpoint == 'asisten' else '' }}" href="{{ url_for('asisten') }}">
+                    <i class="bi bi-stars"></i> Asisten AI
+                </a>
             </nav>
         </div>
     </header>

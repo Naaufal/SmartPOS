@@ -129,3 +129,92 @@ document.addEventListener('DOMContentLoaded', () => {
 
     draw();
 });
+
+
+document.addEventListener('DOMContentLoaded', () => {
+    const blocks = document.querySelectorAll('.ai-markdown');
+    if (!blocks.length) return;
+
+    const escapeHtml = (str) =>
+        str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+    const inlineFormat = (str) =>
+        escapeHtml(str)
+            .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+            .replace(/\*(.+?)\*/g, '<em>$1</em>')
+            .replace(/`([^`]+)`/g, '<code>$1</code>');
+
+    function renderMarkdown(raw) {
+        const lines = raw.replace(/\r\n/g, '\n').split('\n');
+        let html = '';
+        let i = 0;
+
+        while (i < lines.length) {
+            const line = lines[i].trim();
+            if (!line) {
+                i++;
+                continue;
+            }
+
+            // Deteksi tabel Markdown (| col1 | col2 | diikuti |---|---|)
+            if (
+                line.startsWith('|') &&
+                i + 1 < lines.length &&
+                /^\|?[\s:-]+\|/.test(lines[i + 1].trim())
+            ) {
+                const parseCells = (row) =>
+                    row.replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+                const headers = parseCells(line);
+                i += 2; // lewati header dan garis pemisah
+                const bodyRows = [];
+                while (i < lines.length && lines[i].trim().startsWith('|')) {
+                    bodyRows.push(parseCells(lines[i].trim()));
+                    i++;
+                }
+                html += '<div class="table-responsive my-2"><table class="table table-sm mb-0">';
+                html += '<thead><tr>' + headers.map((h) => `<th>${inlineFormat(h)}</th>`).join('') + '</tr></thead>';
+                html += '<tbody>' + bodyRows.map((r) => '<tr>' + r.map((c) => `<td>${inlineFormat(c)}</td>`).join('') + '</tr>').join('') + '</tbody>';
+                html += '</table></div>';
+                continue;
+            }
+
+            // Deteksi bullet list (- atau *)
+            if (/^[-*]\s+/.test(line)) {
+                const items = [];
+                while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
+                    items.push(lines[i].trim().replace(/^[-*]\s+/, ''));
+                    i++;
+                }
+                html += '<ul class="mb-2 ps-3">' + items.map((it) => `<li>${inlineFormat(it)}</li>`).join('') + '</ul>';
+                continue;
+            }
+
+            // Deteksi numbered list (1. dst)
+            if (/^\d+\.\s+/.test(line)) {
+                const items = [];
+                while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+                    items.push(lines[i].trim().replace(/^\d+\.\s+/, ''));
+                    i++;
+                }
+                html += '<ol class="mb-2 ps-3">' + items.map((it) => `<li>${inlineFormat(it)}</li>`).join('') + '</ol>';
+                continue;
+            }
+
+            // Heading sederhana (# / ## / ###)
+            const headingMatch = line.match(/^(#{1,3})\s+(.+)$/);
+            if (headingMatch) {
+                html += `<h6 class="fw-bold mt-2 mb-1">${inlineFormat(headingMatch[2])}</h6>`;
+                i++;
+                continue;
+            }
+
+            html += `<p class="mb-2">${inlineFormat(line)}</p>`;
+            i++;
+        }
+        return html || '<p class="mb-0 text-muted">Tidak ada isi.</p>';
+    }
+
+    blocks.forEach((el) => {
+        el.innerHTML = renderMarkdown(el.textContent || '');
+    });
+});

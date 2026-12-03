@@ -1,0 +1,89 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+        <h2 class="fw-bold mb-1">Asisten AI Admin</h2>
+        <p class="text-muted mb-0">Tanya-jawab data penjualan dan stok SmartPOS berbasis tool read-only.</p>
+    </div>
+    <span class="badge rounded-pill border border-dark text-dark px-3 py-2" style="background-color: var(--sp-butter);">
+        <i class="bi bi-cpu me-1"></i> Model: <span class="font-mono-num">{{ model_name }}</span>
+    </span>
+</div>
+
+{% if not configured %}
+<div class="alert alert-warning tactile-alert" role="alert">
+    <i class="bi bi-exclamation-triangle-fill me-2"></i>
+    <strong>Asisten AI belum dikonfigurasi.</strong> Tambahkan <code>LLM_API_KEY</code> pada file <code>.env</code> untuk mengaktifkan tanya-jawab. Aplikasi kasir tetap berjalan normal.
+</div>
+{% endif %}
+
+<div class="row g-4">
+    <div class="col-lg-5">
+        <div class="card">
+            <div class="card-header">
+                <i class="bi bi-chat-dots me-2"></i>Ajukan Pertanyaan
+            </div>
+            <div class="card-body">
+                <form method="post" action="{{ url_for('asisten') }}">
+                    <div class="mb-3">
+                        <label for="pertanyaan" class="form-label fw-semibold">Pertanyaan Admin</label>
+                        <textarea id="pertanyaan" name="pertanyaan" rows="4" class="form-control" placeholder="Contoh: Produk apa paling laku minggu ini?" required>{{ question }}</textarea>
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100">
+                        <i class="bi bi-send me-1"></i> Tanya Asisten
+                    </button>
+                </form>
+
+                <hr>
+                <div class="small fw-semibold text-muted mb-2">Contoh pertanyaan cepat:</div>
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-primary quick-prompt" data-prompt="Produk apa paling laku minggu ini?">
+                        Produk terlaris minggu ini
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-primary quick-prompt" data-prompt="Bagaimana perbandingan omzet hari ini dibanding kemarin?">
+                        Omzet hari ini vs kemarin
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-primary quick-prompt" data-prompt="Produk apa saja yang stoknya menipis saat ini?">
+                        Cek stok menipis
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-7">
+        <div class="card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span><i class="bi bi-robot me-2"></i>Jawaban Asisten</span>
+                {% if result and result.tool_calls_used %}
+                <span class="small text-muted">Tool: <span class="font-mono-num">{{ result.tool_calls_used|join(', ') }}</span></span>
+                {% endif %}
+            </div>
+            <div class="card-body">
+                {% if result %}
+                    <div class="p-3 rounded border border-dark mb-2 ai-markdown" style="background-color: var(--sp-paper);">{{ result.answer }}</div>
+                {% else %}
+                    <div class="empty-state">
+                        <i class="bi bi-chat-square-text"></i>
+                        <span>Belum ada pertanyaan diajukan. Pilih contoh pertanyaan atau ketik pertanyaan Anda.</span>
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.querySelectorAll('.quick-prompt').forEach((btn) => {
+    btn.addEventListener('click', () => {
+        const input = document.getElementById('pertanyaan');
+        if (input) {
+            input.value = btn.dataset.prompt || '';
+            input.focus();
+        }
+    });
+});
+</script>
+{% endblock %}
