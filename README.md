@@ -194,7 +194,7 @@ Seluruh skenario pengujian otomatis tersedia di `tests/test_smartpos.py` (15 ske
 ```bash
 python -m pytest -v
 ```
-Hasil lengkap pengujian juga terdokumentasi di [docs/bukti_pengujian.md](docs/bukti_pengujian.md) dan penjelasan arsitektur di [docs/PENJELASAN_KODE.md](docs/PENJELASAN_KODE.md).
+Hasil lengkap pengujian juga terdokumentasi di [docs/bukti_pengujian.md](docs/bukti_pengujian.md)
 
 ---
 
@@ -225,6 +225,6 @@ Hasil lengkap pengujian juga terdokumentasi di [docs/bukti_pengujian.md](docs/bu
 ---
 
 ## Pembagian Tugas Anggota Kelompok
-- **Muhammad Naufal Ali Akbar (312310687):** Pengembangan backend Flask, logika transaksi atomik & validasi diskon server-side, integrasi Asisten AI & Rekap Berkala Telegram (`agent/`), serta pengujian otomatis (`pytest`).
-- **Muhammad Alghofiqi (312310207):** Perancangan antarmuka UI/UX (*Warm Paper Tactile / Editorial Ledger*) dan pengembangan fitur Export Excel (`Rekap per Produk`).
-- **Astian Handal Cahya Putra (312310527):** Perancangan skema & migrasi database SQLite (`schema.sql`, `init_db.py`), fitur Backup Database, serta penyusunan dokumentasi dan laporan.
+- **Muhammad Naufal Ali Akbar (312310687)
+- **Muhammad Alghofiqi (312310207)
+- **Astian Handal Cahya Putra (312310527)
