@@ -89,6 +89,7 @@
                 <tr>
                     <th>Kode Transaksi</th>
                     <th>Tanggal</th>
+                    <th>Status</th>
                     <th class="text-end">Diskon</th>
                     <th class="text-end">Total Akhir</th>
                     <th class="text-end">Bayar</th>
@@ -101,6 +102,13 @@
                 <tr>
                     <td class="font-mono-num fw-semibold">{{ t.kode_transaksi }}</td>
                     <td class="text-muted">{{ t.tanggal_transaksi }}</td>
+                    <td>
+                        {% if t.status == 'dibatalkan' %}
+                        <span class="badge rounded-pill bg-danger text-white">Dibatalkan</span>
+                        {% else %}
+                        <span class="badge rounded-pill border border-dark text-dark" style="background-color: var(--sp-butter);">Selesai</span>
+                        {% endif %}
+                    </td>
                     <td class="text-end font-mono-num text-muted">{{ t.diskon|rupiah }}</td>
                     <td class="text-end font-mono-num fw-bold">{{ t.total_harga|rupiah }}</td>
                     <td class="text-end font-mono-num">{{ t.jumlah_bayar|rupiah }}</td>
@@ -111,7 +119,7 @@
                 </tr>
                 {% else %}
                 <tr>
-                    <td colspan="7">
+                    <td colspan="8">
                         <div class="empty-state">
                             <i class="bi bi-receipt-cutoff"></i>
                             <span>Belum ada transaksi yang sesuai filter.</span>

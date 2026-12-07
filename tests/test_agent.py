@@ -383,3 +383,61 @@ def test_post_chat_completions_uses_groq_fallback_on_primary_failure(monkeypatch
     assert res["choices"][0]["message"]["content"] == "OK from fallback"
     assert "https://api.groq.com/openai/v1/chat/completions" in called_urls
     assert "openai/gpt-oss-120b" in called_models
+
+
+def test_post_chat_completions_uses_groq_fallback_on_timeout(monkeypatch):
+    """Jika model utama timeout (TimeoutError), _post_chat_completions otomatis fallback ke Groq."""
+    import urllib.request
+
+    called_urls = []
+
+    class FakeResp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return b'{"choices": [{"message": {"content": "OK after timeout fallback"}}]}'
+
+    def fake_urlopen(req, timeout=30):
+        called_urls.append(req.full_url)
+        if "generativelanguage.googleapis.com" in req.full_url:
+            raise TimeoutError("The read operation timed out")
+        return FakeResp()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+    cfg = agent_config.AgentConfig(
+        api_key="dummy-gemini",
+        base_url="https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        model="gemini-4-hydrogen",
+        timeout=10,
+        fallback_api_key="dummy-groq",
+        fallback_base_url="https://api.groq.com/openai/v1/chat/completions",
+        fallback_model="openai/gpt-oss-120b",
+    )
+    res = agent_service._post_chat_completions(cfg, {"model": cfg.model, "messages": []})
+    assert res["choices"][0]["message"]["content"] == "OK after timeout fallback"
+    assert "https://api.groq.com/openai/v1/chat/completions" in called_urls
+
+
+def test_tools_exclude_cancelled_transactions(seeded_pos_db):
+    """Tool AI read-only harus mengecualikan transaksi berstatus dibatalkan dari omzet & produk terlaris."""
+    conn = sqlite3.connect(seeded_pos_db)
+    conn.execute("UPDATE transaksi SET status = 'dibatalkan' WHERE kode_transaksi = 'TRX-T1'")
+    conn.commit()
+    conn.close()
+
+    ringkasan = agent_tools.get_ringkasan_harian("2026-12-01")
+    assert ringkasan["jumlah_transaksi"] == 0
+    assert ringkasan["total_pendapatan"] == 0
+    assert ringkasan["produk_teratas"] == []
+
+    terlaris = agent_tools.get_produk_terlaris("2026-12-01", "2026-12-01", limit=5)
+    assert terlaris["produk"] == []
+
+    banding = agent_tools.get_perbandingan_omzet("2026-12-02", "2026-12-01")
+    assert banding["tanggal_pembanding"]["jumlah_transaksi"] == 0
+    assert banding["tanggal_pembanding"]["total_pendapatan"] == 0

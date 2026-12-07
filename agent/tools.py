@@ -32,12 +32,12 @@ def get_ringkasan_harian(tanggal: str) -> dict[str, Any]:
     tgl = _validate_date(tanggal, "tanggal")
     conn = get_readonly_pos_connection()
     try:
-        # Menghitung jumlah transaksi, total pendapatan bersih, dan total diskon pada tanggal tertentu
+        # Menghitung jumlah transaksi, total pendapatan bersih, dan total diskon (mengecualikan transaksi dibatalkan)
         summary = conn.execute(
             "SELECT COUNT(*) AS jumlah_transaksi, "
             "COALESCE(SUM(total_harga), 0) AS total_pendapatan, "
             "COALESCE(SUM(diskon), 0) AS total_diskon "
-            "FROM transaksi WHERE date(tanggal_transaksi) = ?",
+            "FROM transaksi WHERE date(tanggal_transaksi) = ? AND COALESCE(status, 'selesai') = 'selesai'",
             (tgl,),
         ).fetchone()
         # Mengambil 3 produk terlaris pada tanggal tersebut untuk konteks ringkasan harian
@@ -45,7 +45,7 @@ def get_ringkasan_harian(tanggal: str) -> dict[str, Any]:
             "SELECT d.nama_produk, SUM(d.jumlah) AS jumlah_terjual, SUM(d.subtotal) AS total_penjualan "
             "FROM detail_transaksi d "
             "INNER JOIN transaksi t ON t.id = d.transaksi_id "
-            "WHERE date(t.tanggal_transaksi) = ? "
+            "WHERE date(t.tanggal_transaksi) = ? AND COALESCE(t.status, 'selesai') = 'selesai' "
             "GROUP BY d.produk_id, d.nama_produk "
             "ORDER BY jumlah_terjual DESC, total_penjualan DESC LIMIT 3",
             (tgl,),
@@ -69,7 +69,7 @@ def get_perbandingan_omzet(tanggal_awal: str, tanggal_pembanding: str) -> dict[s
     try:
         query = (
             "SELECT COUNT(*) AS jumlah_transaksi, COALESCE(SUM(total_harga), 0) AS total_pendapatan "
-            "FROM transaksi WHERE date(tanggal_transaksi) = ?"
+            "FROM transaksi WHERE date(tanggal_transaksi) = ? AND COALESCE(status, 'selesai') = 'selesai'"
         )
         row_a = conn.execute(query, (tgl_a,)).fetchone()
         row_b = conn.execute(query, (tgl_b,)).fetchone()
@@ -102,12 +102,12 @@ def get_produk_terlaris(tanggal_mulai: str, tanggal_selesai: str, limit: int = 5
 
     conn = get_readonly_pos_connection()
     try:
-        # Agregasi jumlah terjual dan total pendapatan per produk dalam rentang tanggal
+        # Agregasi jumlah terjual dan total pendapatan per produk dalam rentang tanggal (transaksi selesai)
         rows = conn.execute(
             "SELECT d.nama_produk, SUM(d.jumlah) AS total_terjual, SUM(d.subtotal) AS total_pendapatan "
             "FROM detail_transaksi d "
             "INNER JOIN transaksi t ON t.id = d.transaksi_id "
-            "WHERE date(t.tanggal_transaksi) BETWEEN ? AND ? "
+            "WHERE date(t.tanggal_transaksi) BETWEEN ? AND ? AND COALESCE(t.status, 'selesai') = 'selesai' "
             "GROUP BY d.produk_id, d.nama_produk "
             "ORDER BY total_terjual DESC, total_pendapatan DESC LIMIT ?",
             (mulai, selesai, batas),

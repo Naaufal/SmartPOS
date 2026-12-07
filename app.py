@@ -7,8 +7,14 @@ from flask import Flask, flash, redirect, render_template, request, send_from_di
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill, Border, Side
 from openpyxl.utils import get_column_letter
+from agent.alerts import start_alert_worker
 from agent.config import load_agent_config
-from agent.service import ask_assistant, generate_daily_summary, get_cached_daily_summary
+from agent.service import (
+    ask_assistant,
+    generate_daily_summary,
+    get_cached_daily_summary,
+    invalidate_daily_summary_cache,
+)
 from database import get_db_connection, DATABASE_PATH, BASE_DIR
 
 app = Flask(__name__)
@@ -49,10 +55,10 @@ def dashboard():
         "SELECT COUNT(*) AS total_produk, COALESCE(SUM(stok), 0) AS total_stok FROM produk"
     ).fetchone()
     today = datetime.now().strftime("%Y-%m-%d")
-    # Menghitung jumlah transaksi dan total pendapatan khusus hari ini menggunakan parameterized query
+    # Menghitung jumlah transaksi dan total pendapatan khusus hari ini (mengecualikan transaksi dibatalkan)
     today_stats = db.execute(
         "SELECT COUNT(*) AS jumlah, COALESCE(SUM(total_harga), 0) AS pendapatan "
-        "FROM transaksi WHERE date(tanggal_transaksi) = ?",
+        "FROM transaksi WHERE date(tanggal_transaksi) = ? AND COALESCE(status, 'selesai') = 'selesai'",
         (today,),
     ).fetchone()
     # Mengambil daftar produk dengan stok menipis (<= 5) beserta nama kategorinya via INNER JOIN
@@ -65,12 +71,14 @@ def dashboard():
     latest = db.execute(
         "SELECT * FROM transaksi ORDER BY tanggal_transaksi DESC, id DESC LIMIT 5"
     ).fetchall()
-    # Mengambil 5 produk terlaris berdasarkan total kuantitas terjual di detail_transaksi
+    # Mengambil 5 produk terlaris dari transaksi selesai berdasarkan total kuantitas terjual
     top_products = db.execute(
         "SELECT d.produk_id, d.nama_produk, "
         "SUM(d.jumlah) AS total_terjual, "
         "SUM(d.subtotal) AS total_pendapatan "
         "FROM detail_transaksi d "
+        "INNER JOIN transaksi t ON t.id = d.transaksi_id "
+        "WHERE COALESCE(t.status, 'selesai') = 'selesai' "
         "GROUP BY d.produk_id, d.nama_produk "
         "ORDER BY total_terjual DESC, total_pendapatan DESC "
         "LIMIT 5"
@@ -378,6 +386,59 @@ def transaksi_detail(transaction_id):
     return render_template("transaksi_detail.html", transaction=transaction, details=details)
 
 
+@app.post("/transaksi/<int:transaction_id>/batal")
+def transaksi_batal(transaction_id):
+    alasan = (request.form.get("alasan_batal") or "").strip()[:200]
+    db = get_db_connection()
+    try:
+        # Memulai transaksi atomik agar pengembalian stok dan update status bersifat all-or-nothing
+        db.execute("BEGIN IMMEDIATE")
+        trx = db.execute(
+            "SELECT id, kode_transaksi, tanggal_transaksi, COALESCE(status, 'selesai') AS status "
+            "FROM transaksi WHERE id = ?",
+            (transaction_id,),
+        ).fetchone()
+        if not trx:
+            db.execute("ROLLBACK")
+            flash("Transaksi tidak ditemukan.", "danger")
+            return redirect(url_for("transaksi"))
+        if trx["status"] == "dibatalkan":
+            db.execute("ROLLBACK")
+            flash("Transaksi ini sudah dibatalkan sebelumnya.", "warning")
+            return redirect(url_for("transaksi_detail", transaction_id=transaction_id))
+
+        items = db.execute(
+            "SELECT produk_id, jumlah FROM detail_transaksi WHERE transaksi_id = ?",
+            (transaction_id,),
+        ).fetchall()
+        for item in items:
+            db.execute(
+                "UPDATE produk SET stok = stok + ? WHERE id = ?",
+                (item["jumlah"], item["produk_id"]),
+            )
+
+        cancelled_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        db.execute(
+            "UPDATE transaksi SET status = 'dibatalkan', alasan_batal = ?, dibatalkan_pada = ? WHERE id = ?",
+            (alasan or None, cancelled_at, transaction_id),
+        )
+        db.execute("COMMIT")
+    except sqlite3.Error as err:
+        db.execute("ROLLBACK")
+        flash(f"Gagal membatalkan transaksi: {err}", "danger")
+        return redirect(url_for("transaksi_detail", transaction_id=transaction_id))
+    finally:
+        db.close()
+
+    # Hapus cache ringkasan AI untuk tanggal transaksi terkait agar angka tetap akurat
+    invalidate_daily_summary_cache(str(trx["tanggal_transaksi"])[:10])
+    flash(
+        f"Transaksi {trx['kode_transaksi']} berhasil dibatalkan dan stok produk telah dikembalikan.",
+        "success",
+    )
+    return redirect(url_for("transaksi_detail", transaction_id=transaction_id))
+
+
 def make_excel(rows, details, product_recap):
     workbook = Workbook()
     summary = workbook.active
@@ -385,11 +446,22 @@ def make_excel(rows, details, product_recap):
     detail_sheet = workbook.create_sheet("Detail Penjualan")
     recap_sheet = workbook.create_sheet("Rekap per Produk")
 
-    # Sheet 1: Ringkasan Transaksi (menyertakan Subtotal dan Diskon)
-    headers = ["Nomor", "Kode transaksi", "Tanggal", "Subtotal", "Diskon", "Total harga", "Jumlah bayar", "Kembalian"]
+    # Sheet 1: Ringkasan Transaksi (menyertakan Subtotal, Diskon, dan Status)
+    headers = [
+        "Nomor",
+        "Kode transaksi",
+        "Tanggal",
+        "Subtotal",
+        "Diskon",
+        "Total harga",
+        "Jumlah bayar",
+        "Kembalian",
+        "Status",
+    ]
     summary.append(headers)
     for number, row in enumerate(rows, 1):
         subtotal_val = row["total_harga"] + row["diskon"]
+        status_label = "Dibatalkan" if (row["status"] if "status" in row.keys() else "selesai") == "dibatalkan" else "Selesai"
         summary.append([
             number,
             row["kode_transaksi"],
@@ -399,6 +471,7 @@ def make_excel(rows, details, product_recap):
             row["total_harga"],
             row["jumlah_bayar"],
             row["kembalian"],
+            status_label,
         ])
 
     # Sheet 2: Detail Penjualan
@@ -440,13 +513,17 @@ def make_excel(rows, details, product_recap):
     for row in recap_sheet.iter_rows(min_row=2, min_col=4, max_col=4):
         row[0].number_format = '"Rp"#,##0'
 
-    # Baris total pada Ringkasan Transaksi
+    # Baris total pada Ringkasan Transaksi (hanya menjumlahkan transaksi berstatus Selesai)
     if rows:
         last_summary_row = summary.max_row
         total_row = last_summary_row + 2
-        summary.cell(total_row, 3, "Total").font = Font(bold=True)
+        summary.cell(total_row, 3, "Total (Selesai)").font = Font(bold=True)
         for col_idx, col_letter in [(4, "D"), (5, "E"), (6, "F")]:
-            c = summary.cell(total_row, col_idx, f"=SUM({col_letter}2:{col_letter}{last_summary_row})")
+            c = summary.cell(
+                total_row,
+                col_idx,
+                f'=SUMIF(I2:I{last_summary_row},"Selesai",{col_letter}2:{col_letter}{last_summary_row})',
+            )
             c.font = Font(bold=True)
             c.number_format = '"Rp"#,##0'
 
@@ -489,12 +566,13 @@ def export_excel():
             ids,
         ).fetchall()
 
-    # Query rekapitulasi penjualan per produk berdasarkan filter tanggal/kode transaksi aktif
+    # Query rekapitulasi penjualan per produk (hanya transaksi selesai) berdasarkan filter aktif
     _, _, _, t_clauses, t_params = transaction_filters(prefix="t.")
+    t_clauses.append("COALESCE(t.status, 'selesai') = 'selesai'")
     recap_sql = (
         "SELECT d.nama_produk, SUM(d.jumlah) AS jumlah_terjual, SUM(d.subtotal) AS total_pendapatan "
         "FROM detail_transaksi d INNER JOIN transaksi t ON t.id = d.transaksi_id"
-        + ((" WHERE " + " AND ".join(t_clauses)) if t_clauses else "")
+        + (" WHERE " + " AND ".join(t_clauses))
         + " GROUP BY d.produk_id, d.nama_produk ORDER BY jumlah_terjual DESC, total_pendapatan DESC"
     )
     product_recap = db.execute(recap_sql, t_params).fetchall()
@@ -525,4 +603,8 @@ def backup_download(filename):
 
 
 if __name__ == "__main__":
+    # Tangani Flask debug reloader agar thread daemon tidak berjalan ganda di proses parent
+    is_reloader_child = os.environ.get("WERKZEUG_RUN_MAIN") == "true"
+    if (not app.debug) or is_reloader_child:
+        start_alert_worker()
     app.run(debug=True, host="127.0.0.1", port=5000)

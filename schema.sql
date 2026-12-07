@@ -25,7 +25,10 @@ CREATE TABLE IF NOT EXISTS transaksi (
     diskon INTEGER NOT NULL DEFAULT 0 CHECK (diskon >= 0),
     total_harga INTEGER NOT NULL CHECK (total_harga >= 0),
     jumlah_bayar INTEGER NOT NULL CHECK (jumlah_bayar >= total_harga),
-    kembalian INTEGER NOT NULL CHECK (kembalian >= 0)
+    kembalian INTEGER NOT NULL CHECK (kembalian >= 0),
+    status TEXT NOT NULL DEFAULT 'selesai' CHECK (status IN ('selesai', 'dibatalkan')),
+    alasan_batal TEXT,
+    dibatalkan_pada TEXT
 );
 
 CREATE TABLE IF NOT EXISTS detail_transaksi (

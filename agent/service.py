@@ -1,5 +1,6 @@
 """Layanan orkestrasi asisten AI (tanya-jawab & ringkasan harian ter-cache)."""
 import json
+import socket
 import time
 import urllib.error
 import urllib.request
@@ -54,6 +55,8 @@ def _send_chat_request(
             raise RuntimeError(f"HTTP {err.code} dari layanan LLM: {detail}") from err
         except urllib.error.URLError as err:
             raise RuntimeError(f"Gagal menghubungi layanan LLM: {err.reason}") from err
+        except (TimeoutError, socket.timeout) as err:
+            raise RuntimeError(f"Waktu tunggu layanan LLM habis (timeout {timeout} detik).") from err
 
 
 def _post_chat_completions(cfg: AgentConfig, payload: dict[str, Any]) -> dict[str, Any]:
@@ -307,3 +310,17 @@ def generate_daily_summary(
             "tanggal": tgl,
             "summary": f"Gagal membuat ringkasan harian: {err}",
         }
+
+
+def invalidate_daily_summary_cache(tanggal: str) -> None:
+    """Menghapus cache ringkasan harian untuk tanggal tertentu (mis. saat transaksi dibatalkan)."""
+    try:
+        tgl = _validate_date(tanggal, "tanggal")
+    except ValueError:
+        return
+    conn = get_agent_log_connection()
+    try:
+        conn.execute("DELETE FROM ringkasan_cache WHERE tanggal = ?", (tgl,))
+        conn.commit()
+    finally:
+        conn.close()

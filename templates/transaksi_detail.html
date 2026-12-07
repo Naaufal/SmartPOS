@@ -24,9 +24,23 @@
                 <small class="text-muted">{{ transaction.tanggal_transaksi }}</small>
             </div>
             <div class="text-end">
-                <span class="badge rounded-pill" style="background-color: var(--cr-sand); color: var(--cr-roast);">Lunas</span>
+                {% if transaction.status == 'dibatalkan' %}
+                <span class="badge rounded-pill bg-danger text-white">Dibatalkan</span>
+                {% else %}
+                <span class="badge rounded-pill" style="background-color: var(--sp-butter); color: var(--sp-ink); border: 1px solid var(--sp-ink);">Selesai</span>
+                {% endif %}
             </div>
         </div>
+
+        {% if transaction.status == 'dibatalkan' %}
+        <div class="alert alert-danger mb-3" role="alert">
+            <div class="fw-semibold"><i class="bi bi-x-circle me-1"></i> Transaksi Dibatalkan</div>
+            <div class="small">
+                {% if transaction.dibatalkan_pada %}Waktu batal: {{ transaction.dibatalkan_pada }}{% endif %}
+                {% if transaction.alasan_batal %} &middot; Alasan: {{ transaction.alasan_batal }}{% endif %}
+            </div>
+        </div>
+        {% endif %}
 
         <div class="table-responsive">
             <table class="table mb-3">
@@ -88,4 +102,30 @@
         </div>
     </div>
 </div>
+
+{% if transaction.status != 'dibatalkan' %}
+<div class="card mt-3 no-print">
+    <div class="card-header fw-semibold text-danger">
+        <i class="bi bi-arrow-counterclockwise me-1"></i> Pembatalan Transaksi (Void)
+    </div>
+    <div class="card-body">
+        <p class="small text-muted mb-3">
+            Membatalkan transaksi akan mengembalikan stok seluruh produk pada struk ini dan mengecualikan nominalnya dari laporan omzet.
+        </p>
+        <form method="post" action="{{ url_for('transaksi_batal', transaction_id=transaction.id) }}"
+              onsubmit="return confirm('Yakin ingin membatalkan transaksi {{ transaction.kode_transaksi }}? Stok produk akan dikembalikan.');"
+              class="row g-2 align-items-end">
+            <div class="col-md-8">
+                <label for="alasan-batal" class="form-label small fw-semibold">Alasan Pembatalan (Opsional)</label>
+                <input id="alasan-batal" type="text" name="alasan_batal" maxlength="200" class="form-control" placeholder="Contoh: Salah input item / pelanggan batal">
+            </div>
+            <div class="col-md-4">
+                <button type="submit" class="btn btn-outline-danger w-100">
+                    <i class="bi bi-x-circle me-1"></i> Batalkan Transaksi
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
 {% endblock %}

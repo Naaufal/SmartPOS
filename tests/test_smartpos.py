@@ -308,3 +308,75 @@ def test_14_all_main_menus_accessible(isolated_env):
     for route in ["/", "/kasir", "/produk", "/produk/tambah", "/kategori", "/transaksi", "/backup"]:
         res = client.get(route)
         assert res.status_code == 200, f"Route {route} gagal dengan status {res.status_code}"
+
+
+def test_15_cancel_transaction_restores_stock_and_excludes_from_reports(isolated_env):
+    """(15) Pembatalan transaksi mengembalikan stok, menolak void ganda, dan mengecualikan dari omzet/rekap."""
+    client, db_path, _, _ = isolated_env
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    pid = conn.execute("SELECT id, stok FROM produk WHERE kode_produk='PRD001'").fetchone()
+    stok_awal = pid["stok"]
+    conn.close()
+
+    # Checkout 3 unit PRD001 (harga 15.000 -> 45.000)
+    res_co = client.post(
+        "/kasir/checkout",
+        data={"items": f"{pid['id']}:3", "diskon": "0", "jumlah_bayar": "50000"},
+        follow_redirects=True,
+    )
+    assert res_co.status_code == 200
+
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    trx = conn.execute("SELECT id, status FROM transaksi ORDER BY id DESC LIMIT 1").fetchone()
+    stok_setelah_beli = conn.execute("SELECT stok FROM produk WHERE id = ?", (pid["id"],)).fetchone()["stok"]
+    conn.close()
+    assert trx["status"] == "selesai"
+    assert stok_setelah_beli == stok_awal - 3
+
+    # Batalkan transaksi
+    res_cancel = client.post(
+        f"/transaksi/{trx['id']}/batal",
+        data={"alasan_batal": "Pelanggan batal"},
+        follow_redirects=True,
+    )
+    assert res_cancel.status_code == 200
+    assert b"berhasil dibatalkan" in res_cancel.data
+    assert b"Pelanggan batal" in res_cancel.data
+
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    trx_after = conn.execute(
+        "SELECT status, alasan_batal, dibatalkan_pada FROM transaksi WHERE id = ?", (trx["id"],)
+    ).fetchone()
+    stok_setelah_batal = conn.execute("SELECT stok FROM produk WHERE id = ?", (pid["id"],)).fetchone()["stok"]
+    conn.close()
+    assert trx_after["status"] == "dibatalkan"
+    assert trx_after["alasan_batal"] == "Pelanggan batal"
+    assert trx_after["dibatalkan_pada"] is not None
+    assert stok_setelah_batal == stok_awal
+
+    # Pembatalan kedua harus ditolak dan stok tidak bertambah dua kali
+    res_cancel2 = client.post(
+        f"/transaksi/{trx['id']}/batal",
+        data={"alasan_batal": "Coba lagi"},
+        follow_redirects=True,
+    )
+    assert res_cancel2.status_code == 200
+    assert b"sudah dibatalkan sebelumnya" in res_cancel2.data
+
+    conn = sqlite3.connect(db_path)
+    stok_tetap = conn.execute("SELECT stok FROM produk WHERE id = ?", (pid["id"],)).fetchone()[0]
+    conn.close()
+    assert stok_tetap == stok_awal
+
+    # Export Excel menampilkan Status 'Dibatalkan' di sheet Ringkasan & mengecualikannya dari Rekap per Produk
+    res_xl = client.get("/transaksi/export")
+    wb = load_workbook(io.BytesIO(res_xl.data))
+    summary_headers = [c.value for c in wb["Ringkasan Transaksi"][1]]
+    assert "Status" in summary_headers
+    summary_rows = list(wb["Ringkasan Transaksi"].iter_rows(min_row=2, values_only=True))
+    assert any(r[8] == "Dibatalkan" for r in summary_rows if r[1])
+    recap_rows = list(wb["Rekap per Produk"].iter_rows(min_row=2, values_only=True))
+    assert not any(r[1] == "Kopi Susu" for r in recap_rows if r[1])

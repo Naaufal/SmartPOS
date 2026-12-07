@@ -44,6 +44,16 @@ def init_agent_db() -> None:
         )
         """
     )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS rekap_state (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            last_sent_at TEXT,
+            last_status TEXT,
+            last_message TEXT
+        )
+        """
+    )
     connection.commit()
     connection.close()
 

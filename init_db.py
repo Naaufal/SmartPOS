@@ -30,12 +30,20 @@ def initialize_database():
     schema = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
     # MATERI 3: INSERT data
     connection.executescript(schema)
-    # Pastikan kolom diskon ada jika database lama sudah terbuat sebelumnya (idempotent)
+    # Pastikan kolom diskon & status pembatalan ada jika database lama sudah terbuat sebelumnya (idempotent)
     columns = [row[1] for row in connection.execute("PRAGMA table_info(transaksi)").fetchall()]
     if "diskon" not in columns:
         connection.execute(
             "ALTER TABLE transaksi ADD COLUMN diskon INTEGER NOT NULL DEFAULT 0 CHECK (diskon >= 0)"
         )
+    if "status" not in columns:
+        connection.execute(
+            "ALTER TABLE transaksi ADD COLUMN status TEXT NOT NULL DEFAULT 'selesai' CHECK (status IN ('selesai', 'dibatalkan'))"
+        )
+    if "alasan_batal" not in columns:
+        connection.execute("ALTER TABLE transaksi ADD COLUMN alasan_batal TEXT")
+    if "dibatalkan_pada" not in columns:
+        connection.execute("ALTER TABLE transaksi ADD COLUMN dibatalkan_pada TEXT")
     for category in CATEGORIES:
         connection.execute("INSERT OR IGNORE INTO kategori (nama_kategori) VALUES (?)", (category,))
     for code, name, category, price, stock in PRODUCTS:

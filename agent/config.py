@@ -9,6 +9,9 @@ DEFAULT_MODEL = "gemini-4-hydrogen"
 DEFAULT_FALLBACK_BASE_URL = "https://api.groq.com/openai/v1/chat/completions"
 DEFAULT_FALLBACK_MODEL = "openai/gpt-oss-120b"
 DEFAULT_TIMEOUT = 30
+DEFAULT_ALERT_INTERVAL_HOURS = 2
+DEFAULT_ALERT_START_HOUR = 8
+DEFAULT_ALERT_END_HOUR = 21
 
 
 @dataclass(frozen=True)
@@ -20,6 +23,11 @@ class AgentConfig:
     fallback_api_key: str = ""
     fallback_base_url: str = DEFAULT_FALLBACK_BASE_URL
     fallback_model: str = DEFAULT_FALLBACK_MODEL
+    telegram_bot_token: str = ""
+    telegram_chat_id: str = ""
+    alert_interval_hours: int = DEFAULT_ALERT_INTERVAL_HOURS
+    alert_start_hour: int = DEFAULT_ALERT_START_HOUR
+    alert_end_hour: int = DEFAULT_ALERT_END_HOUR
 
     @property
     def has_primary(self) -> bool:
@@ -30,6 +38,17 @@ class AgentConfig:
     def has_fallback(self) -> bool:
         key = self.fallback_api_key.strip()
         return bool(key) and key != "isi_api_key_groq_fallback"
+
+    @property
+    def has_telegram(self) -> bool:
+        token = self.telegram_bot_token.strip()
+        chat_id = self.telegram_chat_id.strip()
+        return (
+            bool(token)
+            and bool(chat_id)
+            and token != "isi_bot_token_telegram"
+            and chat_id != "isi_chat_id_telegram"
+        )
 
     @property
     def is_configured(self) -> bool:
@@ -67,6 +86,13 @@ def load_agent_config(env_path: Path | None = None) -> AgentConfig:
     except ValueError:
         timeout = DEFAULT_TIMEOUT
 
+    def get_int_bounded(name: str, default: int, minimum: int, maximum: int) -> int:
+        try:
+            val = int(get_val(name, str(default)))
+            return min(max(val, minimum), maximum)
+        except ValueError:
+            return default
+
     return AgentConfig(
         api_key=get_val("LLM_API_KEY", ""),
         base_url=get_val("LLM_BASE_URL", DEFAULT_BASE_URL),
@@ -75,4 +101,9 @@ def load_agent_config(env_path: Path | None = None) -> AgentConfig:
         fallback_api_key=get_val("LLM_FALLBACK_API_KEY", ""),
         fallback_base_url=get_val("LLM_FALLBACK_BASE_URL", DEFAULT_FALLBACK_BASE_URL),
         fallback_model=get_val("LLM_FALLBACK_MODEL", DEFAULT_FALLBACK_MODEL),
+        telegram_bot_token=get_val("TELEGRAM_BOT_TOKEN", ""),
+        telegram_chat_id=get_val("TELEGRAM_CHAT_ID", ""),
+        alert_interval_hours=get_int_bounded("ALERT_INTERVAL_HOURS", DEFAULT_ALERT_INTERVAL_HOURS, 1, 24),
+        alert_start_hour=get_int_bounded("ALERT_START_HOUR", DEFAULT_ALERT_START_HOUR, 0, 23),
+        alert_end_hour=get_int_bounded("ALERT_END_HOUR", DEFAULT_ALERT_END_HOUR, 0, 23),
     )
